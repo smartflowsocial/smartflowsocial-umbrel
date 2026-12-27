@@ -49,12 +49,14 @@ then summarize the update in `releaseNotes`. Keep the app ID, database major ver
 labels, and data paths stable across upgrades. Rehearse the update and restore in a disposable
 Umbrel store before pushing the package to this repository's default branch.
 
-The [Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel) is the
-current installation path. Umbrel's [curated-store app request](https://github.com/getumbrel/umbrel-apps/issues/6957)
-is open for consideration. For a curated-store submission, keep the app service definitions, use the official
-unprefixed ID in the directory, manifest, and proxy host, and follow Umbrel's artwork and submission
-guidance. The app ID change creates a different install on Umbrel. Keep a backup and follow a tested
-migration if switching stores.
+The Community App Store is the current installation path. The
+[official-store packaging PR](https://github.com/getumbrel/umbrel-apps/pull/6958) uses the separate
+`smartflowsocial` app ID. The community app keeps its existing `smartflowsocial-scheduler` ID.
+Switching stores creates a separate app installation and data directory. Keep a backup and use a
+tested migration if you decide to move existing data.
+
+The [original app request](https://github.com/getumbrel/umbrel-apps/issues/6957) links the project and
+the community qualification evidence.
 
 [Umbrel packaging guide](https://github.com/getumbrel/umbrel-apps) ·
 [Platform qualification procedure](https://github.com/smartflowsocial/smartflowsocial/blob/main/docs/getting-started/native-packages.md)
