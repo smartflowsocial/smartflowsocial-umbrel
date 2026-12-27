@@ -25,6 +25,7 @@ services:
       POSTGRES_USER: smartflow
       POSTGRES_PASSWORD: ${SFS_POSTGRES_PASSWORD:?}
       POSTGRES_DB: smartflow
+      PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - ${APP_DATA_DIR}/data/postgres:/var/lib/postgresql/data
     networks: [backend]
