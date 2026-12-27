@@ -94,7 +94,7 @@ git clone --depth 1 --filter=blob:none --sparse --branch add-smartflowsocial "$s
 git -C /tmp/official-package sparse-checkout set smartflowsocial
 official_store=/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74447
 retry device test -d "$official_store"
-docker cp /tmp/official-package/smartflowsocial "$guest:$official_store/"
+tar -C /tmp/official-package -cf - smartflowsocial | docker exec -i "$guest" tar -xf - -C "$official_store"
 grep -q '^id: smartflowsocial$' /tmp/official-package/smartflowsocial/umbrel-app.yml
 retry bash -c 'docker exec "$0" umbreld client appStore.registry.query | jq -e ".. | objects | select(.id? == \"smartflowsocial\")" >/dev/null' "$guest"
 client apps.install.mutate --appId "$app"
