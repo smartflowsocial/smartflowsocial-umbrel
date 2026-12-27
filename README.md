@@ -50,7 +50,8 @@ labels, and data paths stable across upgrades. Rehearse the update and restore i
 Umbrel store before pushing the package to this repository's default branch.
 
 The [Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel) is the
-current installation path. For a curated-store submission, keep the app service definitions, use the official
+current installation path. Umbrel's [curated-store app request](https://github.com/getumbrel/umbrel-apps/issues/6957)
+is open for consideration. For a curated-store submission, keep the app service definitions, use the official
 unprefixed ID in the directory, manifest, and proxy host, and follow Umbrel's artwork and submission
 guidance. The app ID change creates a different install on Umbrel. Keep a backup and follow a tested
 migration if switching stores.
