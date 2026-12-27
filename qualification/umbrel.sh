@@ -96,8 +96,7 @@ official_store=/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74
 retry device test -d "$official_store"
 tar -C /tmp/official-package -cf - smartflowsocial | docker exec -i "$guest" tar -xf - -C "$official_store"
 grep -q '^id: smartflowsocial$' /tmp/official-package/smartflowsocial/umbrel-app.yml
-retry bash -c 'docker exec "$0" umbreld client appStore.registry.query | jq -e ".. | objects | select(.id? == \"smartflowsocial\")" >/dev/null' "$guest"
-client apps.install.mutate --appId "$app"
+retry client apps.install.mutate --appId "$app"
 retry healthy
 health | jq -e --arg sha "$expected_commit" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
 test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
@@ -122,3 +121,7 @@ node "$root/test-proxy.mjs"
 node "$root/test-browser.mjs"
 node "$root/test-remote-browser.mjs"
 analytics 23080
+client apps.restart.mutate --appId "$app"
+retry healthy
+analytics 23080
+echo 'Official package restart preserved the signed browser session.'
