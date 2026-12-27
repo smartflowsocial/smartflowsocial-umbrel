@@ -1,6 +1,10 @@
 x-app: &app
   # Replace with the qualified upstream release tag and OCI index digest.
   image: ${SFS_IMAGE:?set the qualified release tag and digest}
+  env_file:
+    - path: ${APP_DATA_ROOT:-${APP_DATA_DIR}/data}/config/integrations.env
+      required: false
+      format: raw
   environment:
     NODE_ENV: production
     SFS_DEPLOYMENT_MODE: self_hosted

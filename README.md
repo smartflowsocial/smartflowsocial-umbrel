@@ -27,9 +27,12 @@ before a backup, upgrade, or recovery rehearsal, and isolate relay and wallet tr
 
 The default install uses public Nostr read providers. App settings can override NostrMash and Primal
 URLs. Choose a compatible Blossom provider in **Settings → Media** or connect an optional NWC wallet
-in **Settings → Payments**. A Compose install offers the full operator environment configuration
-for private provider tokens, object storage, and a private Blastr endpoint. No companion service is
-installed by this store.
+in **Settings → Payments**. For advanced configuration, a server administrator can set private
+provider tokens, object storage, or a Blastr endpoint in `config/integrations.env` under the
+app's current data root. Use the same `NAME=value` names as the
+[configuration reference](https://github.com/smartflowsocial/smartflowsocial/blob/main/docs/reference/configuration.md),
+restrict file access to the administrator, and restart the app. No companion service is installed
+by this store.
 
 For an official-store submission, keep the same app service definitions, use the official
 unprefixed ID in the directory, manifest, and proxy host, and follow Umbrel's artwork and submission
