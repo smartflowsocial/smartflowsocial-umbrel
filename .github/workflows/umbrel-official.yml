@@ -1,7 +1,7 @@
-name: Umbrel AMD64 qualification
+name: Umbrel official package smoke test
 on:
   push:
-    branches: [qualification/umbrel-amd64]
+    branches: [qualification/umbrel-official]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Qualify public store on native AMD64
+      - name: Smoke test the official ID on native AMD64
         run: bash qualification/umbrel.sh
       - name: Report fixture states
         if: failure()

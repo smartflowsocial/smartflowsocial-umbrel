@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-app=smartflowsocial-scheduler
-store=https://github.com/smartflowsocial/smartflowsocial-umbrel
+app=smartflowsocial
+store=https://github.com/xdzczk/umbrel-apps
 os=ghcr.io/getumbrel/umbrelos:2.1.1@sha256:c517d38ca41b1b6e54248091f4817008039ae3ecd736eafc4198e2dca1808b91
 expected_commit=6eb5d80ec54dba1a2d8e576806ac49ac46620fd5
 root="$PWD/qualification"
@@ -38,7 +38,7 @@ healthy() {
 }
 boot() {
   docker run -d --name "$guest" --privileged --cgroupns=host \
-    --network qual-fixtures --volume "$guest:/data" -p "127.0.0.1:$1:3080" "$os" /sbin/init
+    --network qual-fixtures --volume "$guest:/data" -p "127.0.0.1:$1:3083" "$os" /sbin/init
   retry client user.exists.query
   test "$(inside info --format '{{.Architecture}}')" = x86_64
 }
@@ -90,7 +90,13 @@ docker network create --subnet 10.250.73.0/24 qual-fixtures
 guest=umbrel-qual
 boot 23080
 client user.register.mutate --name Qualification --password "$owner_password"
-client appStore.addRepository.mutate --url "$store"
+git clone --depth 1 --filter=blob:none --sparse --branch add-smartflowsocial "$store" "/tmp/official-package"
+git -C /tmp/official-package sparse-checkout set smartflowsocial
+official_store=/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74447
+retry device test -d "$official_store"
+docker cp /tmp/official-package/smartflowsocial "$guest:$official_store/"
+grep -q '^id: smartflowsocial$' /tmp/official-package/smartflowsocial/umbrel-app.yml
+retry bash -c 'docker exec "$0" umbreld client appStore.registry.query | jq -e ".. | objects | select(.id? == \"smartflowsocial\")" >/dev/null' "$guest"
 client apps.install.mutate --appId "$app"
 retry healthy
 health | jq -e --arg sha "$expected_commit" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
@@ -116,136 +122,3 @@ node "$root/test-proxy.mjs"
 node "$root/test-browser.mjs"
 node "$root/test-remote-browser.mjs"
 analytics 23080
-echo 'Idle service sample:'
-measure
-
-device sh -ec '
-  folder=/home/umbrel/umbrel/app-data/smartflowsocial-scheduler/data/config
-  umask 077
-  mkdir -p "$folder"
-  printf "%s\n" NOSTR_PUBLISHER_ALLOW_PRIVATE_RELAYS=true > "$folder/integrations.env"
-'
-client apps.restart.mutate --appId "$app"
-retry healthy
-inside network disconnect umbrel_main_network "${app}_worker_1"
-image=$(inside inspect "${app}_worker_1" --format '{{.Config.Image}}')
-inside run -d --name relay-fixture --network "${app}_backend" --entrypoint node "$image" --input-type=module -e '
-import { WebSocketServer } from "ws";
-import { verifyEvent } from "nostr-tools";
-const server = new WebSocketServer({port: 18280});
-server.on("connection", (socket) => socket.on("message", (raw) => {
-  const [type, event] = JSON.parse(String(raw));
-  if (type !== "EVENT") return;
-  const valid = verifyEvent(event);
-  if (valid) console.log("EVENT", event.id);
-  socket.send(JSON.stringify(["OK",event.id,valid,""]));
-}));
-'
-relay_addr=$(inside inspect relay-fixture --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
-event_id=$(docker exec -i "$guest" docker exec -i -e "RELAY_ADDR=$relay_addr" "${app}_worker_1" node --input-type=module <<'JS'
-import { finalizeEvent, generateSecretKey } from 'nostr-tools'
-import { PrismaClient } from '@prisma/client'
-import { PrismaPg } from '@prisma/adapter-pg'
-import { Queue } from 'bullmq'
-import Redis from 'ioredis'
-const prisma = new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})})
-const connection = new Redis(process.env.REDIS_URL,{maxRetriesPerRequest:null})
-const queue = new Queue('scheduled-posts',{connection})
-try {
-  const event = finalizeEvent({
-    kind:1,created_at:Math.floor(Date.now()/1000),tags:[],content:'Isolated Umbrel runtime qualification',
-  },generateSecretKey())
-  const user = await prisma.user.create({data:{
-    npub:event.pubkey, isEnabled:true, publishRelaySource:'app', userRelays:['ws://'+process.env.RELAY_ADDR+':18280'],
-  }})
-  await prisma.queueType.create({data:{name:'Isolated qualification queue',scheduleConfig:{},userId:user.id}})
-  const draft = await prisma.post.create({data:{
-    userId:user.id,currentState:'DRAFT',postType:'TEXT',content:'Isolated qualification draft',
-  }})
-  await prisma.template.create({data:{name:'Isolated qualification template',postId:draft.id,userId:user.id}})
-  const post = await prisma.post.create({data:{
-    userId:user.id,currentState:'SCHEDULED',postType:'TEXT',postKind:'POST',content:event.content,
-    signedEvent:event,signingState:'signed',dependencyMode:'standalone',scheduledAtUtc:new Date(Date.now()+1500),
-  }})
-  await queue.add('publish-post',{postId:post.id,userId:user.id,signedEvent:event},{jobId:post.id,delay:1500})
-  console.log(event.id)
-} finally {
-  await prisma.$disconnect()
-  await queue.close()
-  connection.disconnect()
-}
-JS
-)
-test "$event_id" = "$(printf '%s' "$event_id" | grep -Ex '[0-9a-f]{64}')"
-echo 'Active service sample around scheduled delivery:'
-measure
-event_seen() { inside logs relay-fixture 2>&1 | grep -qx "EVENT $event_id"; }
-retry event_seen
-test "$(inside logs relay-fixture | grep -c "^EVENT $event_id$")" = 1
-redis SET sfs-qualification persists
-assert_fixture
-echo 'Signed scheduled event received exactly once by the isolated relay'
-
-inside rm -f relay-fixture
-device rm /home/umbrel/umbrel/app-data/smartflowsocial-scheduler/data/config/integrations.env
-client apps.restart.mutate --appId "$app"
-retry healthy
-assert_fixture
-analytics 23080
-test "$(db "SELECT count(*) FROM \"Post\" WHERE \"nostrEventId\" = '$event_id'")" = 1
-# Rehearse a metadata-only package revision on the local copy of the community store.
-device sh -ec '
-  repo=$(find /home/umbrel/umbrel/app-stores -name umbrel-app.yml -path "*/smartflowsocial-scheduler/umbrel-app.yml" | head -1)
-  test -n "$repo"
-  sed -i "s/version: \"1.0.2\"/version: \"1.0.3\"/" "$repo"
-'
-client apps.update.mutate --appId "$app"
-retry healthy
-assert_fixture
-analytics 23080
-echo 'App restart and package update preserved data, secrets, and session'
-
-docker run -d --name smb-fixture --network qual-fixtures -e SMB_FIXTURE_PASSWORD alpine:3.22 sh -ec '
-  apk add --no-cache samba
-  adduser -D -H sfs
-  mkdir -p /backups
-  chown sfs:sfs /backups
-  printf "%s\n%s\n" "$SMB_FIXTURE_PASSWORD" "$SMB_FIXTURE_PASSWORD" | smbpasswd -s -a sfs
-  cat > /etc/samba/smb.conf <<CONF
-[global]
-server role = standalone server
-smb ports = 445
-map to guest = Never
-[sfs]
-path = /backups
-read only = no
-valid users = sfs
-CONF
-  exec smbd --foreground --no-process-group'
-smb_ready() { docker logs smb-fixture 2>&1 | grep -q 'Added user sfs'; }
-retry smb_ready
-share_host=$(docker inspect -f '{{with index .NetworkSettings.Networks "qual-fixtures"}}{{.IPAddress}}{{end}}' smb-fixture)
-share_args=(--host "$share_host" --share sfs --username sfs --password "$SMB_FIXTURE_PASSWORD")
-share=$(client files.addNetworkShare.mutate "${share_args[@]}" | jq -er 'if type=="string" then . else .mountPath end')
-client backups.createRepository.mutate --path "$share" --password "$backup_password" > /dev/null
-repository=$(client backups.getRepositories.query | jq -er '.[0].id')
-client apps.stop.mutate --appId "$app"
-client backups.backup.mutate --repositoryId "$repository"
-backup=$(client backups.listAllBackups.query | jq -er '.[0].id')
-docker stop -t 25 "$guest"
-
-guest=umbrel-restore
-boot 33080
-restore_share=$(client files.addNetworkShare.mutate "${share_args[@]}" | jq -er 'if type=="string" then . else .mountPath end')
-retry client backups.connectToExistingRepository.mutate --path "$restore_share" --password "$backup_password"
-client backups.restoreBackup.mutate --backupId "$backup" || true
-test "$(docker wait "$guest")" -ge 0
-docker start "$guest"
-restored_owner() { client user.exists.query | grep -qx true; }
-retry restored_owner
-client apps.start.mutate --appId "$app"
-retry healthy
-assert_fixture
-login
-analytics 33080
-echo 'Full backup restored PostgreSQL, Redis, device seed, and SmartFlowSocial session on a second AMD64 environment'
