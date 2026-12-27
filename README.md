@@ -1,10 +1,18 @@
 # SmartFlowSocial Community App Store
 
-The Umbrel 2.x wrapper in `candidate/` is unqualified. The store will show SmartFlowSocial after a
-qualified app is promoted to the repository root. The service layout passed a Docker smoke check including migrations,
-web and worker health, and private database and metrics access. Umbrel proxy, signer, upgrade,
-and backup behavior require testing on umbrelOS. Until then, use the
+The Umbrel 2.x package is under qualification in `candidate/`. The store will show
+SmartFlowSocial after a package pinned to the public release has been verified and promoted
+to the repository root. Until then, use the
 [SmartFlowSocial installation guide](https://github.com/smartflowsocial/smartflowsocial/blob/main/docs/getting-started/installation.md).
+
+A disposable umbrelOS 2.1.1 container on a native ARM64 Linux VM passed installation,
+database migration, trusted HTTPS and Umbrel authentication, browser sign-in with NIP-07
+and NIP-46 signer fixtures, and a package update and service restart. A full backup to
+an isolated network share was restored on a separate ARM64 instance. PostgreSQL and
+Redis data, installation secrets, and SmartFlowSocial session continuity were verified.
+The idle app services used about 510 MiB of container memory, excluding umbrelOS and its
+Docker VM. The qualification used a local candidate image. AMD64 Umbrel hardware and
+installation from the public pinned release remain to be tested.
 
 ## Release a qualified update
 
