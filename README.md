@@ -14,6 +14,14 @@ The idle app services used about 510 MiB of container memory, excluding umbrelOS
 Docker VM. The qualification used a local candidate image. AMD64 Umbrel hardware and
 installation from the public pinned release remain to be tested.
 
+## Qualify a candidate
+
+Copy the candidate app directory to the root of a disposable test store and retain
+`umbrel-app-store.yml` at that root. Set the exact public image pin and manifest version as
+described below. Add the test store URL in **App Store → Community App Stores** on a disposable
+Umbrel 2.x installation. Use a disposable signer and relay, and follow the platform qualification
+procedure linked below.
+
 ## Release a qualified update
 
 Use the tag and public OCI index digest from the corresponding immutable SmartFlowSocial
