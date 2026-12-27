@@ -20,7 +20,9 @@ description: >-
   Plan Nostr posts, manage queues and drafts, and review publishing activity on your server.
   Sign in and approve posts with a NIP-07 browser extension or NIP-46 remote signer.
   Open SmartFlowSocial over trusted HTTPS through Umbrel. Your Nostr private key stays in your signer.
-releaseNotes: ""
+releaseNotes: >-
+  Qualified installation, HTTPS sign-in, scheduled publishing, and backup restoration in
+  disposable AMD64 and ARM64 umbrelOS environments.
 developer: SmartFlowSocial
 website: https://smartflow.social/
 dependencies: []

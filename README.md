@@ -7,14 +7,25 @@ Open **App Store → Community App Stores** and add
 trusted HTTPS, and sign in with a NIP-07 or NIP-46 signer. Umbrel's login gates opening the app.
 Nostr sign-in remains separate and keys stay in the signer.
 
-The package uses the public SmartFlowSocial v1.0.2 image pinned to its OCI index. The index contains
-AMD64 and ARM64 images that passed native Compose tests. A disposable umbrelOS 2.1.1 container on a
-native ARM64 Linux VM passed installation, migrations, trusted HTTPS and Umbrel authentication,
-browser sign-in with NIP-07 and NIP-46 signer fixtures, service restart, and a package update.
-The worker delivered one signed scheduled event to an isolated relay. A full backup to an isolated
-network share restored PostgreSQL, Redis, and SmartFlowSocial session continuity on a separate ARM64
-instance. The idle app services used about 510 MiB of container memory, excluding umbrelOS and its
-Docker VM. AMD64 Umbrel hardware and physical ARM device sizing remain untested.
+The package uses an official application image pinned to its public OCI index. Both AMD64 and
+ARM64 passed runtime qualification on disposable umbrelOS 2.1.1 containers with native CPU
+execution. AMD64 ran on a GitHub-hosted Linux runner. ARM64 ran in a Docker Desktop Linux VM.
+Physical Umbrel devices were outside the qualification.
+
+The rehearsals covered public-store installation, migrations, web and worker health, trusted HTTPS,
+Umbrel authentication, browser sign-in with NIP-07 and NIP-46 signer fixtures, and signed delivery
+to an isolated relay. Restart and a metadata-only package update preserved application state.
+A full backup restored PostgreSQL, Redis, the device seed, and session continuity on a separate
+instance. The AMD64 rehearsal also checked draft, queue, template, Analytics, and private ports.
+
+| Environment | Idle app memory | App memory around scheduled delivery |
+| --- | ---: | ---: |
+| AMD64 | 647 MiB | 578 MiB |
+| ARM64 | about 510 MiB | — |
+
+These one-time Docker samples cover the web, worker, PostgreSQL, and Redis. The AMD64 samples
+totalled 0.88% CPU while idle and 23.26% around delivery. They exclude umbrelOS and its VM.
+See the [AMD64 qualification run](https://github.com/smartflowsocial/smartflowsocial-umbrel/actions/runs/52152200112).
 
 PostgreSQL and Redis data are in the app's persistent data directory and included in Umbrel
 backups. The wrapper derives distinct PostgreSQL, session, cron, and metrics credentials from
@@ -38,7 +49,8 @@ then summarize the update in `releaseNotes`. Keep the app ID, database major ver
 labels, and data paths stable across upgrades. Rehearse the update and restore in a disposable
 Umbrel store before pushing the package to this repository's default branch.
 
-For an official-store submission, keep the same app service definitions, use the official
+The [Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel) is the
+current installation path. For a curated-store submission, keep the app service definitions, use the official
 unprefixed ID in the directory, manifest, and proxy host, and follow Umbrel's artwork and submission
 guidance. The app ID change creates a different install on Umbrel. Keep a backup and follow a tested
 migration if switching stores.
