@@ -1,0 +1,22 @@
+name: Umbrel AMD64 qualification
+on:
+  push:
+    branches: [qualification/umbrel-amd64]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Qualify public store on native AMD64
+        run: bash qualification/umbrel.sh
+      - name: Report fixture states
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'
+          for guest in umbrel-qual umbrel-restore; do
+            docker exec "$guest" docker ps -a --format '{{.Names}} {{.Status}}' || true
+            docker exec "$guest" journalctl -u umbrel --no-pager -n 50 | grep -Ei 'error|failed|timeout' || true
+          done
