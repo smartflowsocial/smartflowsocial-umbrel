@@ -4,8 +4,8 @@ x-app: &app
   environment:
     NODE_ENV: production
     SFS_DEPLOYMENT_MODE: self_hosted
-    DATABASE_URL: postgresql://smartflow:${SFS_POSTGRES_PASSWORD:?}@postgres:5432/smartflow
-    REDIS_URL: redis://redis:6379
+    DATABASE_URL: postgresql://smartflow:${SFS_POSTGRES_PASSWORD:?}@sfs-postgres:5432/smartflow
+    REDIS_URL: redis://sfs-redis:6379
     SESSION_SECRET: ${SFS_SESSION_SECRET:?}
     CRON_SECRET: ${SFS_CRON_SECRET:?}
     METRICS_TOKEN: ${SFS_METRICS_TOKEN:?}
@@ -19,7 +19,7 @@ services:
       APP_HOST: smartflowsocial-scheduler_web_1
       APP_PORT: 3000
 
-  postgres:
+  sfs-postgres:
     image: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
     environment:
       POSTGRES_USER: smartflow
@@ -35,7 +35,7 @@ services:
       retries: 20
     restart: on-failure
 
-  redis:
+  sfs-redis:
     image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
@@ -53,14 +53,15 @@ services:
     command: ["node", "./node_modules/prisma/build/index.js", "migrate", "deploy"]
     networks: [backend]
     depends_on:
-      postgres:
+      sfs-postgres:
         condition: service_healthy
-      redis:
+      sfs-redis:
         condition: service_healthy
     restart: "no"
 
   web:
     <<: *app
+    init: true
     command: ["node", "./build/server.js"]
     networks: [default, backend]
     depends_on:
