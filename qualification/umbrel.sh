@@ -90,11 +90,13 @@ docker network create --subnet 10.250.73.0/24 qual-fixtures
 guest=umbrel-qual
 boot 23080
 client user.register.mutate --name Qualification --password "$owner_password"
+(umask 022
 git clone --depth 1 --filter=blob:none --sparse --branch add-smartflowsocial "$store" "/tmp/official-package"
 git -C /tmp/official-package sparse-checkout set smartflowsocial
+)
 official_store=/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74447
 retry device test -d "$official_store"
-tar -C /tmp/official-package -cf - smartflowsocial | docker exec -i "$guest" tar -xf - -C "$official_store"
+tar -C /tmp/official-package -cf - smartflowsocial | docker exec -i "$guest" tar --no-same-owner -xf - -C "$official_store"
 grep -q '^id: smartflowsocial$' /tmp/official-package/smartflowsocial/umbrel-app.yml
 if ! client apps.install.mutate --appId "$app"; then
   inside logs --tail 60 "${app}_sfs-postgres_1" || true
