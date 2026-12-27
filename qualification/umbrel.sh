@@ -96,7 +96,12 @@ official_store=/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74
 retry device test -d "$official_store"
 tar -C /tmp/official-package -cf - smartflowsocial | docker exec -i "$guest" tar -xf - -C "$official_store"
 grep -q '^id: smartflowsocial$' /tmp/official-package/smartflowsocial/umbrel-app.yml
-retry client apps.install.mutate --appId "$app"
+if ! client apps.install.mutate --appId "$app"; then
+  inside logs --tail 60 "${app}_sfs-postgres_1" || true
+  inside logs --tail 30 "${app}_migrate_1" || true
+  df -h .
+  exit 1
+fi
 retry healthy
 health | jq -e --arg sha "$expected_commit" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
 test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
