@@ -1,4 +1,4 @@
-name: Umbrel AMD64 qualification
+name: Umbrel native security upgrade qualification
 on:
   push:
     branches: [qualification/umbrel-amd64]
@@ -6,11 +6,15 @@ permissions:
   contents: read
 jobs:
   qualify:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Qualify public store on native AMD64
+      - name: Qualify the upgrade on native Umbrel
         run: bash qualification/umbrel.sh
       - name: Report fixture states
         if: failure()

@@ -6,12 +6,25 @@ store=https://github.com/smartflowsocial/smartflowsocial-umbrel
 os=ghcr.io/getumbrel/umbrelos:2.1.1@sha256:c517d38ca41b1b6e54248091f4817008039ae3ecd736eafc4198e2dca1808b91
 expected_commit=6eb5d80ec54dba1a2d8e576806ac49ac46620fd5
 root="$PWD/qualification"
+source "$root/security-candidate.env"
+test "$SFS_UPGRADE_SHA" = "$(printf '%s' "$SFS_UPGRADE_SHA" | grep -Ex '[0-9a-f]{40}')"
+test "$SFS_WRAPPER_SHA" = "$(printf '%s' "$SFS_WRAPPER_SHA" | grep -Ex '[0-9a-f]{40}')"
+case "$(uname -m)" in
+  x86_64) image_arch=amd64 ;;
+  aarch64) image_arch=arm64 ;;
+  *) exit 1 ;;
+esac
 export UMBREL_TEST_DIR="$root"
-export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
-test "$(uname -m)" = x86_64
+CHROME_BIN="$(command -v google-chrome || command -v chromium || true)"
 echo "Runner $(uname -m), Docker $(docker info --format '{{.Architecture}}'), nested KVM $(test -c /dev/kvm && echo available || echo unavailable)"
 df -h .
 npm install --prefix "$root" --no-audit --no-fund playwright-core nostr-tools@2.26.1
+if [[ -n "$CHROME_BIN" ]]; then
+  export CHROME_BIN
+else
+  unset CHROME_BIN
+  "$root/node_modules/.bin/playwright-core" install --with-deps chromium
+fi
 
 umask 077
 owner_password=$(openssl rand -hex 32)
@@ -40,7 +53,7 @@ boot() {
   docker run -d --name "$guest" --privileged --cgroupns=host \
     --network qual-fixtures --volume "$guest:/data" -p "127.0.0.1:$1:3080" "$os" /sbin/init
   retry client user.exists.query
-  test "$(inside info --format '{{.Architecture}}')" = x86_64
+  test "$(inside info --format '{{.Architecture}}')" = "$(uname -m)"
 }
 health() {
   inside exec "${app}_web_1" wget -q -O - --header='Accept: application/json' http://127.0.0.1:3000/healthcheck
@@ -98,7 +111,7 @@ test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
 for service in web worker sfs-postgres sfs-redis; do
   name="${app}_${service}_1"
   iid=$(inside inspect "$name" --format '{{.Image}}')
-  test "$(inside image inspect "$iid" --format '{{.Architecture}}')" = amd64
+  test "$(inside image inspect "$iid" --format '{{.Architecture}}')" = "$image_arch"
   test -z "$(inside port "$name")"
 done
 test "$(inside network inspect "${app}_backend" --format '{{.Internal}}')" = true
@@ -106,7 +119,7 @@ for service in sfs-postgres sfs-redis; do
   test "$(inside inspect "${app}_${service}_1" --format '{{len .NetworkSettings.Networks}}')" = 1
 done
 device ss -ltn | awk '{print $4}' | grep -Eq ':(5432|6379|3010|3011)$' && exit 1
-echo 'Fresh store install, native AMD64 service images, migration, health, and port isolation passed'
+echo 'Fresh store install, native architecture service images, migration, health, and port isolation passed'
 secrets=$(state_fingerprint)
 login
 export NODE_EXTRA_CA_CERTS="$root/umbreld-ca.pem"
@@ -193,17 +206,37 @@ retry healthy
 assert_fixture
 analytics 23080
 test "$(db "SELECT count(*) FROM \"Post\" WHERE \"nostrEventId\" = '$event_id'")" = 1
-# Rehearse a metadata-only package revision on the local copy of the community store.
-device sh -ec '
-  repo=$(find /home/umbrel/umbrel/app-stores -name umbrel-app.yml -path "*/smartflowsocial-scheduler/umbrel-app.yml" | head -1)
-  test -n "$repo"
-  sed -i "s/version: \"1.0.2\"/version: \"1.0.3\"/" "$repo"
-'
+# Exercise the exact candidate package against the existing affected installation.
+candidate=$(mktemp -d)
+git clone --depth 1 --sparse --branch security/application-v1.0.3 "$store" "$candidate"
+git -C "$candidate" sparse-checkout set "$app"
+test "$(git -C "$candidate" rev-parse HEAD)" = "$SFS_WRAPPER_SHA"
+install_candidate() {
+  local store_manifest
+  store_manifest=$(device sh -ec '
+    find /home/umbrel/umbrel/app-stores -name umbrel-app.yml -path "*/smartflowsocial-scheduler/umbrel-app.yml" | head -1
+  ')
+  test -n "$store_manifest"
+  tar -C "$candidate" -cf - "$app" |
+    docker exec -i "$guest" tar --no-same-owner -xf - -C "$(dirname "$(dirname "$store_manifest")")"
+}
+install_candidate
 client apps.update.mutate --appId "$app"
 retry healthy
+health | jq -e --arg sha "$SFS_UPGRADE_SHA" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
+test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
 assert_fixture
+{ cat "$root/umbreld-cookie"; cat "$root/smartflowsocial-cookie"; printf '\n'; } |
+  paste -sd ';' - | sed 's/^/Cookie: /' > "$root/headers"
+old_redirect=$(curl -sS --cacert "$root/umbreld-ca.pem" -H @"$root/headers" \
+  -o /dev/null -w '%{redirect_url}' 'https://127.0.0.1:23080/dashboard/analytics')
+test "$old_redirect" = 'https://127.0.0.1:23080/login'
+
+SFS_SIGNIN_GENERATION=patched node "$root/test-proxy.mjs"
+node "$root/test-browser.mjs"
+node "$root/test-remote-browser.mjs"
 analytics 23080
-echo 'App restart and package update preserved data, secrets, and session'
+echo 'Security upgrade preserved data and secrets, revoked the old session, and allowed fresh sign-in'
 
 docker run -d --name smb-fixture --network qual-fixtures -e SMB_FIXTURE_PASSWORD alpine:3.22 sh -ec '
   apk add --no-cache samba
@@ -245,7 +278,8 @@ restored_owner() { client user.exists.query | grep -qx true; }
 retry restored_owner
 client apps.start.mutate --appId "$app"
 retry healthy
+health | jq -e --arg sha "$SFS_UPGRADE_SHA" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
 assert_fixture
 login
 analytics 33080
-echo 'Full backup restored PostgreSQL, Redis, device seed, and SmartFlowSocial session on a second AMD64 environment'
+echo 'Full backup restored PostgreSQL, Redis, device seed, and SmartFlowSocial session on a second native environment'
