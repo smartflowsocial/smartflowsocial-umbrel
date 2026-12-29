@@ -173,6 +173,9 @@ try {
   const user = await prisma.user.create({data:{
     npub:event.pubkey, isEnabled:true, publishRelaySource:'app', userRelays:['ws://'+process.env.RELAY_ADDR+':18280'],
   }})
+  const oldProfile = JSON.stringify({ type:'nip46', method:'bunker_input', bunkerInput:'bunker://fixture.invalid?secret=disposable' })
+  await prisma.$executeRaw`UPDATE "User" SET "primarySignerProfile" = ${oldProfile}::jsonb
+    WHERE id = ${user.id}`
   await prisma.queueType.create({data:{name:'Isolated qualification queue',scheduleConfig:{},userId:user.id}})
   const draft = await prisma.post.create({data:{
     userId:user.id,currentState:'DRAFT',postType:'TEXT',content:'Isolated qualification draft',
@@ -226,11 +229,18 @@ install_candidate() {
   tar -C "$candidate" -cf - "$app" |
     docker exec -i "$guest" tar --no-same-owner -xf - -C "$(dirname "$(dirname "$store_manifest")")"
 }
+test "$(db 'SELECT count(*) FROM "User" WHERE "primarySignerProfile" IS NOT NULL')" = 1
+old_web=$(inside inspect "${app}_web_1" --format '{{.Id}}')
+old_worker=$(inside inspect "${app}_worker_1" --format '{{.Id}}')
 install_candidate
 client apps.update.mutate --appId "$app"
 retry healthy
 health | jq -e --arg sha "$SFS_UPGRADE_SHA" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
 test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
+test "$(db "SELECT count(*) FROM information_schema.columns WHERE table_name = 'User' AND column_name = 'primarySignerProfile'")" = 0
+test -z "$(inside ps -q --filter "id=$old_web")"
+test -z "$(inside ps -q --filter "id=$old_worker")"
+echo 'Migration removed the saved pairing column after the prior installation stopped'
 assert_fixture
 if [[ "$base_signin" == legacy ]]; then
   { cat "$root/umbreld-cookie"; cat "$root/smartflowsocial-cookie"; printf '\n'; } |
