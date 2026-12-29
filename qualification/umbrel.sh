@@ -4,9 +4,11 @@ set -euo pipefail
 app=smartflowsocial-scheduler
 store=https://github.com/smartflowsocial/smartflowsocial-umbrel
 os=ghcr.io/getumbrel/umbrelos:2.1.1@sha256:c517d38ca41b1b6e54248091f4817008039ae3ecd736eafc4198e2dca1808b91
-expected_commit=6eb5d80ec54dba1a2d8e576806ac49ac46620fd5
 root="$PWD/qualification"
 source "$root/security-candidate.env"
+expected_commit=${SFS_BASE_SHA:-6eb5d80ec54dba1a2d8e576806ac49ac46620fd5}
+base_signin=${SFS_BASE_SIGNIN:-legacy}
+test "$base_signin" = legacy || test "$base_signin" = patched
 test "$SFS_UPGRADE_SHA" = "$(printf '%s' "$SFS_UPGRADE_SHA" | grep -Ex '[0-9a-f]{40}')"
 test "$SFS_WRAPPER_SHA" = "$(printf '%s' "$SFS_WRAPPER_SHA" | grep -Ex '[0-9a-f]{40}')"
 case "$(uname -m)" in
@@ -125,7 +127,7 @@ login
 export NODE_EXTRA_CA_CERTS="$root/umbreld-ca.pem"
 export UMBREL_TEST_SPKI=$(openssl s_client -connect 127.0.0.1:23080 -showcerts </dev/null 2>/dev/null |
   openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
-node "$root/test-proxy.mjs"
+SFS_SIGNIN_GENERATION="$base_signin" node "$root/test-proxy.mjs"
 node "$root/test-browser.mjs"
 node "$root/test-remote-browser.mjs"
 analytics 23080
@@ -206,9 +208,9 @@ retry healthy
 assert_fixture
 analytics 23080
 test "$(db "SELECT count(*) FROM \"Post\" WHERE \"nostrEventId\" = '$event_id'")" = 1
-# Exercise the exact candidate package against the existing affected installation.
+# Exercise the exact candidate package against the installed stable release.
 candidate=$(mktemp -d)
-git clone --depth 1 --sparse --branch security/application-v1.0.3 "$store" "$candidate"
+git clone --depth 1 --sparse --branch "${SFS_WRAPPER_BRANCH:-security/application-v1.0.3}" "$store" "$candidate"
 git -C "$candidate" sparse-checkout set "$app"
 test "$(git -C "$candidate" rev-parse HEAD)" = "$SFS_WRAPPER_SHA"
 install_candidate() {
@@ -226,17 +228,23 @@ retry healthy
 health | jq -e --arg sha "$SFS_UPGRADE_SHA" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
 test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
 assert_fixture
-{ cat "$root/umbreld-cookie"; cat "$root/smartflowsocial-cookie"; printf '\n'; } |
-  paste -sd ';' - | sed 's/^/Cookie: /' > "$root/headers"
-old_redirect=$(curl -sS --cacert "$root/umbreld-ca.pem" -H @"$root/headers" \
-  -o /dev/null -w '%{redirect_url}' 'https://127.0.0.1:23080/dashboard/analytics')
-test "$old_redirect" = 'https://127.0.0.1:23080/login'
+if [[ "$base_signin" == legacy ]]; then
+  { cat "$root/umbreld-cookie"; cat "$root/smartflowsocial-cookie"; printf '\n'; } |
+    paste -sd ';' - | sed 's/^/Cookie: /' > "$root/headers"
+  old_redirect=$(curl -sS --cacert "$root/umbreld-ca.pem" -H @"$root/headers" \
+    -o /dev/null -w '%{redirect_url}' 'https://127.0.0.1:23080/dashboard/analytics')
+  test "$old_redirect" = 'https://127.0.0.1:23080/login'
+  echo 'The upgrade revoked the legacy session'
+else
+  analytics 23080
+  echo 'The upgrade preserved the previously verified session'
+fi
 
 SFS_SIGNIN_GENERATION=patched node "$root/test-proxy.mjs"
 node "$root/test-browser.mjs"
 node "$root/test-remote-browser.mjs"
 analytics 23080
-echo 'Security upgrade preserved data and secrets, revoked the old session, and allowed fresh sign-in'
+echo 'Security upgrade preserved data and secrets and allowed fresh sign-in'
 
 docker run -d --name smb-fixture --network qual-fixtures -e SMB_FIXTURE_PASSWORD alpine:3.22 sh -ec '
   apk add --no-cache samba
