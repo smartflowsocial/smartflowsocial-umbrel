@@ -4,8 +4,9 @@ set -euo pipefail
 app=smartflowsocial
 store=https://github.com/xdzczk/umbrel-apps
 os=ghcr.io/getumbrel/umbrelos:2.1.1@sha256:c517d38ca41b1b6e54248091f4817008039ae3ecd736eafc4198e2dca1808b91
-expected_commit=6eb5d80ec54dba1a2d8e576806ac49ac46620fd5
+expected_commit=503d517cfb8eb6714b647ea1f79cab88c8444255
 root="$PWD/qualification"
+source "$root/official-submission.env"
 export UMBREL_TEST_DIR="$root"
 export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
 test "$(uname -m)" = x86_64
@@ -93,6 +94,7 @@ client user.register.mutate --name Qualification --password "$owner_password"
 (umask 022
 git clone --depth 1 --filter=blob:none --sparse --branch add-smartflowsocial "$store" "/tmp/official-package"
 git -C /tmp/official-package sparse-checkout set smartflowsocial
+test "$(git -C /tmp/official-package rev-parse HEAD)" = "$SFS_OFFICIAL_SHA"
 )
 official_store=/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74447
 retry device test -d "$official_store"
@@ -107,6 +109,8 @@ fi
 retry healthy
 health | jq -e --arg sha "$expected_commit" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
 test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
+test "$(inside exec "${app}_web_1" id -u)" -ne 0
+test "$(inside exec "${app}_worker_1" id -u)" -ne 0
 for service in web worker sfs-postgres sfs-redis; do
   name="${app}_${service}_1"
   iid=$(inside inspect "$name" --format '{{.Image}}')
@@ -124,7 +128,7 @@ login
 export NODE_EXTRA_CA_CERTS="$root/umbreld-ca.pem"
 export UMBREL_TEST_SPKI=$(openssl s_client -connect 127.0.0.1:23080 -showcerts </dev/null 2>/dev/null |
   openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
-node "$root/test-proxy.mjs"
+SFS_SIGNIN_GENERATION=patched node "$root/test-proxy.mjs"
 node "$root/test-browser.mjs"
 node "$root/test-remote-browser.mjs"
 analytics 23080
