@@ -4,9 +4,10 @@ set -euo pipefail
 app=smartflowsocial
 store=https://github.com/xdzczk/umbrel-apps
 os=ghcr.io/getumbrel/umbrelos:2.1.1@sha256:c517d38ca41b1b6e54248091f4817008039ae3ecd736eafc4198e2dca1808b91
-expected_commit=503d517cfb8eb6714b647ea1f79cab88c8444255
 root="$PWD/qualification"
 source "$root/official-submission.env"
+[[ "$SFS_APP_SHA" =~ ^[0-9a-f]{40}$ ]]
+expected_commit="$SFS_APP_SHA"
 export UMBREL_TEST_DIR="$root"
 export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
 test "$(uname -m)" = x86_64
