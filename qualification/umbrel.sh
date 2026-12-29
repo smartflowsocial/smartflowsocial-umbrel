@@ -210,8 +210,12 @@ analytics 23080
 test "$(db "SELECT count(*) FROM \"Post\" WHERE \"nostrEventId\" = '$event_id'")" = 1
 # Exercise the exact candidate package against the installed stable release.
 candidate=$(mktemp -d)
-git clone --depth 1 --sparse --branch "${SFS_WRAPPER_BRANCH:-security/application-v1.0.3}" "$store" "$candidate"
-git -C "$candidate" sparse-checkout set "$app"
+(
+  # These are public store files read by the platform install hook.
+  umask 022
+  git clone --depth 1 --sparse --branch "${SFS_WRAPPER_BRANCH:-security/application-v1.0.3}" "$store" "$candidate"
+  git -C "$candidate" sparse-checkout set "$app"
+)
 test "$(git -C "$candidate" rev-parse HEAD)" = "$SFS_WRAPPER_SHA"
 install_candidate() {
   local store_manifest
@@ -292,11 +296,18 @@ login
 analytics 33080
 echo 'Full backup restored PostgreSQL, Redis, device seed, and SmartFlowSocial session on a second native environment'
 
-# Reinstall the candidate only after verifying the restored disposable environment.
-client apps.stop.mutate --appId "$app"
-client apps.uninstall.mutate --appId "$app"
+# Keep the restored guest separate from the fresh installation.
+docker stop -t 25 "$guest"
+guest=umbrel-fresh
+boot 43080
+client user.register.mutate --name Qualification --password "$owner_password"
+client appStore.addRepository.mutate --url "$store"
 install_candidate
-client apps.install.mutate --appId "$app"
+if ! client apps.install.mutate --appId "$app"; then
+  inside logs --tail 60 "${app}_sfs-postgres_1" || true
+  inside logs --tail 30 "${app}_migrate_1" || true
+  exit 1
+fi
 retry healthy
 health | jq -e --arg sha "$SFS_UPGRADE_SHA" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
 test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0

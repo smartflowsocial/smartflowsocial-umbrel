@@ -22,7 +22,7 @@ jobs:
         if: failure()
         run: |
           docker ps -a --format '{{.Names}} {{.Status}}'
-          for guest in umbrel-qual umbrel-restore; do
+          for guest in umbrel-qual umbrel-restore umbrel-fresh; do
             docker exec "$guest" docker ps -a --format '{{.Names}} {{.Status}}' || true
             docker exec "$guest" journalctl -u umbrel --no-pager -n 50 | grep -Ei 'error|failed|timeout' || true
           done
