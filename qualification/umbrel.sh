@@ -291,3 +291,15 @@ assert_fixture
 login
 analytics 33080
 echo 'Full backup restored PostgreSQL, Redis, device seed, and SmartFlowSocial session on a second native environment'
+
+# Reinstall the candidate only after verifying the restored disposable environment.
+client apps.stop.mutate --appId "$app"
+client apps.uninstall.mutate --appId "$app"
+install_candidate
+client apps.install.mutate --appId "$app"
+retry healthy
+health | jq -e --arg sha "$SFS_UPGRADE_SHA" 'select(.status=="ok" and .deploymentMode=="self-hosted" and .sourceCommit==$sha)'
+test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
+test "$(inside exec "${app}_web_1" id -u)" -ne 0
+test "$(inside exec "${app}_worker_1" id -u)" -ne 0
+echo 'Fresh candidate installation and both non-root application processes passed'
