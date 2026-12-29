@@ -31,6 +31,8 @@ PostgreSQL and Redis data are in the app's persistent data directory and include
 backups. The wrapper derives distinct PostgreSQL, session, cron, and metrics credentials from
 Umbrel's device seed. Preserve the seed during full-server restoration. Stop SmartFlowSocial
 before a backup, upgrade, or recovery rehearsal, and isolate relay and wallet traffic for any restore.
+v1.0.7 drops the obsolete server-side remote signer profiles. Keep earlier backups protected and
+revoke obsolete pairings through the remote signer. Existing browser-side connections are retained.
 
 The default install uses public Nostr read providers. App settings can override NostrMash and Primal
 URLs. Choose a compatible Blossom provider in **Settings → Media** or connect an optional NWC wallet
