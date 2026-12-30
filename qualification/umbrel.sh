@@ -69,7 +69,10 @@ state_fingerprint() {
   device sha256sum /home/umbrel/umbrel/db/umbrel-seed/seed | cut -d' ' -f1
   inside exec "${app}_worker_1" node -e '
     const crypto = require("node:crypto");
-    for (const key of ["SESSION_SECRET", "CRON_SECRET", "METRICS_TOKEN", "DATABASE_URL"]) {
+    const purposeKeys = [process.env.WALLET_ENCRYPTION_KEY, process.env.BROADCAST_UNSUBSCRIBE_SECRET];
+    if (purposeKeys.some(value => !/^[a-f0-9]{64}$/.test(value)) ||
+        new Set([...purposeKeys, process.env.SESSION_SECRET]).size !== 3) process.exit(1);
+    for (const key of ["SESSION_SECRET", "CRON_SECRET", "METRICS_TOKEN", "DATABASE_URL", "WALLET_ENCRYPTION_KEY", "BROADCAST_UNSUBSCRIBE_SECRET"]) {
       const value = process.env[key];
       if (!value || value.length < 32) process.exit(1);
       console.log(crypto.createHash("sha256").update(value).digest("hex"));
@@ -136,4 +139,5 @@ analytics 23080
 client apps.restart.mutate --appId "$app"
 retry healthy
 analytics 23080
-echo 'Official package restart preserved the signed browser session.'
+test "$(state_fingerprint)" = "$secrets"
+echo 'Official package restart preserved the signed browser session and dedicated wallet and unsubscribe keys.'
