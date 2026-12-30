@@ -158,6 +158,7 @@ server.on("connection", (socket) => socket.on("message", (raw) => {
 '
 relay_addr=$(inside inspect relay-fixture --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
 event_id=$(docker exec -i "$guest" docker exec -i -e "RELAY_ADDR=$relay_addr" "${app}_worker_1" node --input-type=module <<'JS'
+import { createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools'
 import { PrismaClient } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
@@ -173,9 +174,13 @@ try {
   const user = await prisma.user.create({data:{
     npub:event.pubkey, isEnabled:true, publishRelaySource:'app', userRelays:['ws://'+process.env.RELAY_ADDR+':18280'],
   }})
-  const oldProfile = JSON.stringify({ type:'nip46', method:'bunker_input', bunkerInput:'bunker://fixture.invalid?secret=disposable' })
-  await prisma.$executeRaw`UPDATE "User" SET "primarySignerProfile" = ${oldProfile}::jsonb
-    WHERE id = ${user.id}`
+  const salt = randomBytes(32)
+  const iv = randomBytes(12)
+  const key = pbkdf2Sync(process.env.SESSION_SECRET, salt, 100000, 32, 'sha512')
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const credential = 'nostr+walletconnect://' + 'a'.repeat(64) + '?relay=wss%3A%2F%2Fwallet.invalid&secret=' + 'b'.repeat(64)
+  const encryptedNwc = Buffer.concat([Buffer.from([2]), salt, iv, cipher.update(credential), cipher.final(), cipher.getAuthTag()]).toString('base64')
+  await prisma.user.update({where:{id:user.id},data:{encryptedNwc,nwcEnabled:false}})
   await prisma.queueType.create({data:{name:'Isolated qualification queue',scheduleConfig:{},userId:user.id}})
   const draft = await prisma.post.create({data:{
     userId:user.id,currentState:'DRAFT',postType:'TEXT',content:'Isolated qualification draft',
@@ -229,7 +234,7 @@ install_candidate() {
   tar -C "$candidate" -cf - "$app" |
     docker exec -i "$guest" tar --no-same-owner -xf - -C "$(dirname "$(dirname "$store_manifest")")"
 }
-test "$(db 'SELECT count(*) FROM "User" WHERE "primarySignerProfile" IS NOT NULL')" = 1
+test "$(db 'SELECT count(*) FROM "User" WHERE "encryptedNwc" IS NOT NULL')" = 1
 old_web=$(inside inspect "${app}_web_1" --format '{{.Id}}')
 old_worker=$(inside inspect "${app}_worker_1" --format '{{.Id}}')
 install_candidate
@@ -240,8 +245,24 @@ test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
 test "$(db "SELECT count(*) FROM information_schema.columns WHERE table_name = 'User' AND column_name = 'primarySignerProfile'")" = 0
 test -z "$(inside ps -q --filter "id=$old_web")"
 test -z "$(inside ps -q --filter "id=$old_worker")"
-echo 'Migration removed the saved pairing column after the prior installation stopped'
 assert_fixture
+wallet_keys_fingerprint() {
+  inside exec "${app}_worker_1" node -e '
+    const crypto = require("node:crypto");
+    const keys = [process.env.WALLET_ENCRYPTION_KEY, process.env.BROADCAST_UNSUBSCRIBE_SECRET];
+    if (keys.some(key => !/^[a-f0-9]{64}$/.test(key)) ||
+        new Set([...keys, process.env.SESSION_SECRET]).size !== 3) process.exit(1);
+    console.log(crypto.createHash("sha256").update(JSON.stringify(keys)).digest("hex"));'
+}
+wallet_command() {
+  inside exec "${app}_worker_1" node build/migrate-wallet-encryption.js "$1" |
+    awk '/^\{"current":[0-9]+,"pending":[0-9]+,"migrated":[0-9]+,"changed":[0-9]+,"unreadable":[0-9]+\}$/'
+}
+wallet_keys=$(wallet_keys_fingerprint)
+wallet_command --apply | jq -e '.migrated == 1 and .changed == 0 and .unreadable == 0'
+wallet_command --verify | jq -e '.current == 1 and .pending == 0 and .unreadable == 0'
+test "$(db 'SELECT count(*) FROM "User" WHERE "encryptedNwc" IS NOT NULL AND "nwcEnabled"')" = 0
+echo 'The wallet migration preserved the disabled state and authenticated the saved connection.'
 if [[ "$base_signin" == legacy ]]; then
   { cat "$root/umbreld-cookie"; cat "$root/smartflowsocial-cookie"; printf '\n'; } |
     paste -sd ';' - | sed 's/^/Cookie: /' > "$root/headers"
@@ -304,7 +325,9 @@ health | jq -e --arg sha "$SFS_UPGRADE_SHA" 'select(.status=="ok" and .deploymen
 assert_fixture
 login
 analytics 33080
-echo 'Full backup restored PostgreSQL, Redis, device seed, and SmartFlowSocial session on a second native environment'
+test "$(wallet_keys_fingerprint)" = "$wallet_keys"
+wallet_command --verify | jq -e '.current == 1 and .pending == 0 and .unreadable == 0'
+echo 'Full backup restored PostgreSQL, Redis, device seed, wallet keys and SmartFlowSocial session on a second native environment'
 
 # Keep the restored guest separate from the fresh installation.
 docker stop -t 25 "$guest"
@@ -323,4 +346,6 @@ health | jq -e --arg sha "$SFS_UPGRADE_SHA" 'select(.status=="ok" and .deploymen
 test "$(inside inspect "${app}_migrate_1" --format '{{.State.ExitCode}}')" = 0
 test "$(inside exec "${app}_web_1" id -u)" -ne 0
 test "$(inside exec "${app}_worker_1" id -u)" -ne 0
+fresh_wallet_keys=$(wallet_keys_fingerprint)
+test "$fresh_wallet_keys" != "$wallet_keys"
 echo 'Fresh candidate installation and both non-root application processes passed'
