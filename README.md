@@ -28,11 +28,13 @@ totalled 0.88% CPU while idle and 23.26% around delivery. They exclude umbrelOS 
 See the [AMD64 qualification run](https://github.com/smartflowsocial/smartflowsocial-umbrel/actions/runs/52152200112).
 
 PostgreSQL and Redis data are in the app's persistent data directory and included in Umbrel
-backups. The wrapper derives distinct PostgreSQL, session, cron, and metrics credentials from
-Umbrel's device seed. Preserve the seed during full-server restoration. Stop SmartFlowSocial
-before a backup, upgrade, or recovery rehearsal, and isolate relay and wallet traffic for any restore.
-v1.0.7 drops the obsolete server-side remote signer profiles. Keep earlier backups protected and
-revoke obsolete pairings through the remote signer. Existing browser-side connections are retained.
+backups. The wrapper derives distinct PostgreSQL, session, cron, metrics, wallet encryption, and
+broadcast unsubscribe secrets from Umbrel's device seed. Preserve the same seed during full-server
+restoration. Stop SmartFlowSocial before a backup, upgrade, or recovery rehearsal, and isolate relay
+and wallet traffic during a restore. Existing wallet connections remain readable after upgrading to
+v1.0.9. New connections use the dedicated wallet key. The
+[wallet recovery guide](https://github.com/smartflowsocial/smartflowsocial/blob/main/docs/operations/wallet-key-cutover.md)
+covers migrating saved connections and restoring backups made before the upgrade.
 
 The default install uses public Nostr read providers. App settings can override NostrMash and Primal
 URLs. Choose a compatible Blossom provider in **Settings → Media** or connect an optional NWC wallet
