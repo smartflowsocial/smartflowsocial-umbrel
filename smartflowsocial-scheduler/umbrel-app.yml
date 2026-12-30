@@ -14,13 +14,13 @@ environment:
     note: Optional comma-separated Primal Cache WebSocket URLs.
 category: social
 name: SmartFlowSocial
-version: "1.0.7"
+version: "1.0.9"
 tagline: Schedule Nostr posts and track publishing activity
 description: >-
   Plan Nostr posts, manage queues and drafts, and review publishing activity on your server.
   Sign in and approve posts with a NIP-07 browser extension or NIP-46 remote signer.
   Open SmartFlowSocial over trusted HTTPS through Umbrel. Your Nostr private key stays in your signer.
-releaseNotes: "Remove legacy server-stored remote signer fallback pairing profiles."
+releaseNotes: "Separate wallet encryption from session signing and reduce sensitive data in diagnostics."
 developer: SmartFlowSocial
 website: https://smartflow.social/
 dependencies: []
