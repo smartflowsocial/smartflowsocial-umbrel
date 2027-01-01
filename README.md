@@ -1,5 +1,9 @@
 # SmartFlowSocial Community App Store
 
+Run the open-source SmartFlowSocial publishing toolkit on Umbrel for Nostr scheduling,
+analytics, and Lightning-powered giveaways and contests. The application is public domain
+under the [Unlicense](https://github.com/smartflowsocial/smartflowsocial/blob/main/LICENSE).
+
 ## Install on Umbrel 2.x
 
 Open **App Store → Community App Stores** and add
